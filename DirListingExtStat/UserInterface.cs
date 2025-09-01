@@ -9,24 +9,30 @@ namespace DirListingExtStat
 {
     class UserInterface
     {
-        private string filepath;
+        private string inputFilepath;
+        string[] dirListings = null;
         private int maxRows = 20;
         private bool caseSensitive = false;
         private bool dispLowercase = false;
         private bool showTotals = true;
         private int maxExtLength = 10;
-        private string numberFormat = "###,###,###,###,##0";
+        private string numberFormat = "N0";
         private string sortBy = "bytes";
         private string find = "*";
         private int bytesInKB = 1000;
+        private bool showTypes = false;
+        private string path = "";
         private List<FileType> extStats = null;
         private List<FileType> sortedExtStats;
+        private ExtTypes types = new ExtTypes();
+        private int typeFilter = 0;
+        
 
         public UserInterface(string[] args)
         {
             if (args.Length > 0)
             {
-                filepath = args[0];
+                inputFilepath = args[0];
                 ReadData();
                 DisplayTable();
             }
@@ -77,6 +83,8 @@ namespace DirListingExtStat
 
                     case "files":
                     case "f":
+                        sortBy = "ext";
+                        SortExt();
                         sortBy = "files";
                         SortExt();
                         break;
@@ -84,6 +92,8 @@ namespace DirListingExtStat
                     case "size":
                     case "bytes":
                     case "b":
+                        sortBy = "ext";
+                        SortExt();
                         sortBy = "bytes";
                         SortExt();
                         break;
@@ -91,6 +101,8 @@ namespace DirListingExtStat
                     case "average":
                     case "ave":
                     case "a":
+                        sortBy = "ext";
+                        SortExt();
                         sortBy = "bytes per file";
                         SortExt();
                         break;
@@ -106,6 +118,7 @@ namespace DirListingExtStat
                         ReadData();
                         break;
 
+                    case "display":
                     case "disp":
                     case "d":
                         if (caseSensitive)
@@ -155,8 +168,10 @@ namespace DirListingExtStat
 
                     case "find":
                     case "q":
+                        showTypes = false;
                         Console.Write("Enter file extention (* for all): ");
                         string userInputExt = Console.ReadLine();
+                        typeFilter = 0;
                         if (userInputExt == "*")
                         {
                             find = "*";
@@ -187,6 +202,126 @@ namespace DirListingExtStat
                             find = userInputExt;
                             DisplayTable();
                         }
+                        break;
+
+                    case "type":
+                    case "y":
+                        typeFilter = 0;
+                        find = "*";
+                        showTypes = !showTypes;
+                        break;
+
+                    case "filter":
+                    case "r":
+                        showTypes = false;
+                        Console.WriteLine("0 - All (clear filter)" + (typeFilter == 0 ? " (current)" : ""));
+                        for (int i = 0; i < types.Types.Count; i++)
+                        {
+                            Console.WriteLine((i + 1) + " - " + types.Types[i].Type + (typeFilter == (i + 1) ? " (current)" : ""));
+                        }
+                        Console.WriteLine((types.Types.Count + 1) + " - Other" + (typeFilter == (types.Types.Count + 1) ? " (current)" : ""));
+                        int userCoice = 0;
+                        while (true)
+                        {
+                            Console.WriteLine();
+                            Console.Write("Enter number: ");
+                            string userCoiceText = Console.ReadLine();
+                            if (userCoiceText == "")
+                            {
+                                break;
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    userCoice = int.Parse(userCoiceText);
+                                    if (userCoice < 0 || userCoice > types.Types.Count + 1)
+                                    {
+                                        throw new ArgumentOutOfRangeException();
+                                    }
+                                    break;
+                                }
+                                catch
+                                {
+                                    if (userCoiceText.ToLower() == "other")
+                                    {
+                                        userCoice = types.Types.Count + 1;
+                                        break;
+                                    }
+                                    else
+                                    {
+                                        bool validChoice = false;
+                                        for (int i = 0; i < types.Types.Count; i++)
+                                        {
+                                            if (userCoiceText.ToLower() == types.Types[i].Type.ToLower())
+                                            {
+                                                userCoice = i + 1;
+                                                validChoice = true;
+                                                break;
+                                            }
+                                        }
+
+                                        if (validChoice)
+                                        {
+                                            break;
+                                        }
+                                        else
+                                        {
+                                            Console.WriteLine("Invalid choice.");
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        find = "*";
+                        typeFilter = userCoice;
+                        break;
+
+                    case "definitions":
+                    case "definition":
+                    case "def":
+                    case "n":
+                        Console.WriteLine();
+                        foreach (string line in types.ToStringArray())
+                        {
+                            Console.WriteLine(line);
+                        }
+                        Console.WriteLine();
+                        break;
+
+                    case "path":
+                    case "p":
+                        while (true)
+                        {
+                            if (path != "")
+                            {
+                                Console.WriteLine("Current path: " + path);
+                            }
+                            Console.Write("Enter folder path (leave blank to clear): ");
+                            try
+                            {
+                                string path = Console.ReadLine().Replace("\"", "");
+                                if (DirListingReader.IsPathInDirListings(dirListings, path))
+                                {
+                                    this.path = path;
+                                    break;
+                                }
+                                else
+                                {
+                                    Console.WriteLine("Dir listings do not contain \"" + path + "\".");
+                                    Console.WriteLine();
+                                }
+                            }
+                            catch (ArgumentException ex)
+                            {
+                                Console.WriteLine(ex.Message);
+                                Console.WriteLine();
+                            }
+                        }
+                        Console.WriteLine();
+                        ReadData();
+                        DisplayTable();
                         break;
 
                     case "input":
@@ -248,21 +383,20 @@ namespace DirListingExtStat
 
         private void ReadData()
         {  
-            string[] dirListings = null;
             try
             {
-                dirListings = File.ReadAllLines(filepath);
+                dirListings = File.ReadAllLines(inputFilepath);
             }
             catch
             {
-                Console.WriteLine("Can not find \"" + filepath + "\"");
+                Console.WriteLine("Can not find \"" + inputFilepath + "\"");
                 PromptInputPath();
                 return;
             }
             Console.WriteLine("Reading data...");
             try
             {
-                extStats = DirListingReader.GetExtStats(dirListings, caseSensitive, bytesInKB);
+                extStats = DirListingReader.GetExtStats(dirListings, caseSensitive, bytesInKB, path);
                 if (!caseSensitive && dispLowercase)
                 {
                     ApplyDispCase();
@@ -309,25 +443,37 @@ namespace DirListingExtStat
 
         private void DisplayTable()
         {
-            string[] table = DataFormatter.MakeExtStatTable(sortedExtStats, numberFormat, showTotals, maxExtLength, MaxRowToShow);
+            int maxExtLength = showTypes ? int.MaxValue : this.maxExtLength;
+            int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
+
+            string[] table = DataFormatter.MakeExtStatTable(SortedAndFilteredExtStats, numberFormat, showTotals, maxExtLength, MaxRowsToShow, showTypes);
 
             foreach (string row in table)
             {
                 Console.WriteLine(row);
             }
-            Console.WriteLine("Unique file extensions: " + extStats.Count);
+            if (!showTypes)
+            {
+                Console.WriteLine("Unique file extensions: " + SortedAndFilteredExtStats.Count);
+            }
         }
 
         private void SaveTable()
         {
-            string[] table = DataFormatter.MakeExtStatTable(sortedExtStats, numberFormat, showTotals, maxExtLength, MaxRowToShow);
+            int maxExtLength = showTypes ? int.MaxValue : this.maxExtLength;
+            int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
+            string[] table = DataFormatter.MakeExtStatTable(SortedAndFilteredExtStats, numberFormat, showTotals, maxExtLength, MaxRowsToShow, showTypes);
             File.WriteAllLines("Table.txt", table);
-            File.AppendAllLines("Table.txt", new string[] { "Unique file extensions: " + extStats.Count });
+            if (!showTypes)
+            {
+                File.AppendAllLines("Table.txt", new string[] { "Unique file extensions: " + SortedAndFilteredExtStats.Count });
+            }
         }
 
         private void SaveCSV()
         {
-            string[] csv = DataFormatter.MakeExtStatCSV(sortedExtStats, showTotals, maxRows);
+            int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
+            string[] csv = DataFormatter.MakeExtStatCSV(SortedAndFilteredExtStats, showTotals, maxRows, showTypes);
             File.WriteAllLines("Data.csv", csv);
         }
 
@@ -339,7 +485,7 @@ namespace DirListingExtStat
             {
                 return;
             }
-            filepath = userInput;
+            inputFilepath = userInput;
             Console.WriteLine();
             ReadData();
             DisplayTable();
@@ -363,7 +509,7 @@ namespace DirListingExtStat
         private void DisplayHelp()
         {
             Console.WriteLine("Commands:");
-            Console.WriteLine("help (h) - show this infomation");
+            Console.WriteLine("help (h) - show this information");
             Console.WriteLine("order (o) - sort extensions in the order that they appear in the input file" + IsCurrentSort("order"));
             Console.WriteLine("ext (e) - sort extensions alphabetically" + IsCurrentSort("ext"));
             Console.WriteLine("files (f) - sort by number of files" + IsCurrentSort("files"));
@@ -371,15 +517,19 @@ namespace DirListingExtStat
             Console.WriteLine("average (a) - sort by bytes per file" + IsCurrentSort("bytes per file"));
             Console.WriteLine("total (t) - toggle whether to show totals row" + GetSettingState(showTotals));
             Console.WriteLine("case (c) - toggle file extension case sensitivity" + GetSettingState(caseSensitive));
-            Console.WriteLine("disp (d) - toogle file extention display case" + (dispLowercase ? " (lower)" : " (UPPER)"));
+            Console.WriteLine("disp (d) - toggle file extension display case" + (dispLowercase ? " (lower)" : " (UPPER)"));
             Console.WriteLine("limit (l) - set the maximum extension length that will be displayed" + GetLimitState(maxExtLength));
             Console.WriteLine("find (q) - find a particular file extension" + (find == "*" ? "" : " (" + find + ")"));
+            Console.WriteLine("type (y) - display the file type rather than the extension" + GetSettingState(showTypes));
+            Console.WriteLine("filter (r) - filter extentions by type" + FilterTypeName);
+            Console.WriteLine("definitions (n) - view type definitions");
+            Console.WriteLine("path (p) - only show stats about extensions in a particular subfolder");
             Console.WriteLine("input (i) - enter new path for input file");
             Console.WriteLine("unit (u) - toggle TXT input file size unit between decimal and binary" + GetUnitType());
             Console.WriteLine("save (s) - save table to TXT file");
             Console.WriteLine("csv (v) - save table to CSV file");
             Console.WriteLine("exit (x) - quit the program");
-            Console.WriteLine("Type a number to set the max number of extentions to be displayed (0 = all)" + GetLimitState(maxRows));
+            Console.WriteLine("Type a number to set the max number of extensions to be displayed (0 = all)" + GetLimitState(maxRows));
             Console.WriteLine("Press Enter to generate table");
             Console.WriteLine();
         }
@@ -414,7 +564,155 @@ namespace DirListingExtStat
             }
         }
 
-        private int MaxRowToShow
+        private string FilterTypeName
+        {
+            get
+            {
+                if (typeFilter == 0)
+                {
+                    return "";
+                }
+                else if (typeFilter == types.Types.Count + 1)
+                {
+                    return " (other)";
+                }
+                else
+                {
+                    return " (" + types.Types[typeFilter - 1].Type.ToLower() + ")";
+                }
+            }
+        }
+
+        private List<FileType> FilterExtentions()
+        {
+            List<FileType> filteredExtStats = new List<FileType>();
+
+            if (typeFilter == 0)
+            {
+                filteredExtStats = sortedExtStats;
+            }
+            else if (typeFilter == types.Types.Count + 1)
+            {
+                foreach (FileType extStat in sortedExtStats)
+                {
+                    bool extFound = false;
+                    foreach (ExtType type in types.Types)
+                    {
+                        foreach (string ext in type.Extentions)
+                        {
+                            if (extStat.Extention == ext)
+                            {
+                                extFound = true;
+                                break;
+                            }
+                        }
+                        if (extFound)
+                        {
+                            break;
+                        }
+                    }
+                    if (!extFound)
+                    {
+                        filteredExtStats.Add(extStat);
+                    }
+                }
+            }
+            else
+            {
+                string[] extFilter = types.Types[typeFilter - 1].Extentions;
+                foreach (FileType extStat in sortedExtStats)
+                {
+                    foreach (string ext in extFilter)
+                    {
+                        if (extStat.Extention.ToUpper() == ext.ToUpper())
+                        {
+                            filteredExtStats.Add(extStat);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            return filteredExtStats;
+        }
+
+        private List<FileType> SortedAndFilteredExtStats
+        {
+            get
+            {
+                if (showTypes)
+                {
+                    List<FileType> extTypeStats = new List<FileType>();
+                    foreach(ExtType type in types.Types)
+                    {
+                        extTypeStats.Add(new FileType(type.Type, 0, 0));
+                    }
+                    extTypeStats.Add(new FileType("Other", 0, 0));
+                    foreach (FileType ext in extStats)
+                    {
+                        foreach(FileType type in extTypeStats)
+                        {
+                            if (type.Extention == types.GetExtType(caseSensitive ? ext.Extention.ToUpper() : ext.Extention))
+                            {
+                                type.Files += ext.Files;
+                                type.Bytes += ext.Bytes;
+                            }        
+                        }
+                    }
+                    
+                    // Sort
+                    switch (sortBy)
+                    {
+                        case "files":
+                            extTypeStats = extTypeStats.OrderByDescending(type => type.Files).ToList();
+                            break;
+
+                        case "bytes":
+                            extTypeStats = extTypeStats.OrderByDescending(type => type.Bytes).ToList();
+                            break;
+
+                        case "bytes per file":
+                            extTypeStats = extTypeStats.OrderByDescending(type => type.BytesPerFile).ToList();
+                            break;
+                    }
+
+                    // Move "Other" to the end
+                    FileType otherType = null;
+                    for (int i = 0; i < extTypeStats.Count; i++)
+                    {
+                        if (extTypeStats[i].Extention == "Other")
+                        {
+                            otherType = extTypeStats[i];
+                            extTypeStats.RemoveAt(i);
+                            break;
+                        }
+                    }
+                    if (otherType != null)
+                    {
+                        extTypeStats.Add(otherType);
+                    }
+
+                    // Remove empty entries
+                    for (int i = 0; i < extTypeStats.Count; i++)
+                    {
+                        if (extTypeStats[i].Files == 0)
+                        {
+                            extTypeStats.RemoveAt(i);
+                            i--;
+                        }
+                        
+                    }
+                    
+                    return extTypeStats;
+                }
+
+                return FilterExtentions();
+            }
+        }
+
+
+
+        private int MaxRowsToShow
         {
             get
             {

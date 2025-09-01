@@ -8,15 +8,57 @@ namespace DirListingExtStat
 {
     class DirListingReader
     {
-        public static List<FileType> GetExtStats(string[] dirListings, bool caseSensitive, int bytesInKB)
+        public static bool IsPathInDirListings(string[] dirListings, string path)
+        {
+            foreach (string line in dirListings)
+            {
+                if (line.ToLower().Contains(path.ToLower()))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public static List<FileType> GetExtStats(string[] dirListings, bool caseSensitive, int bytesInKB, string path = "")
         {
             List<FileType> extStats = new List<FileType>();
 
             string[] fileAttributes = SplitString(dirListings[9].Substring(8), " <TAB> ");
 
+            int folderHeadingline = -1;
+            for (int i = 0; i < dirListings.Length; i++)
+            {
+                if (dirListings[i].StartsWith("COMMENT\tLines beginning with \"FOLDER\""))
+                {
+                    folderHeadingline = i + 2;
+                    break;
+                }
+            }
+            string[] folderAttributes = null;
+            if (folderHeadingline != -1)
+            {
+                folderAttributes = SplitString(dirListings[folderHeadingline].Substring(8), " <TAB> ");
+            }
+
+            bool includeCurrentFolder = true;
+
             foreach (string line in dirListings)
             {
-                if (line.StartsWith("FILE"))
+                if (line.StartsWith("FOLDER"))
+                {
+                    string[] currentFolderProperties = SplitString(line.Substring(7), "\t");
+                    for (int i = 0; i < folderAttributes.Length; i++)
+                    {
+                        if (folderAttributes[i] == "Full Name (Path+Folder)")
+                        {
+                            includeCurrentFolder = currentFolderProperties[i].ToLower().StartsWith(path.ToLower());
+                        }
+                    }
+                }
+
+                else if (line.StartsWith("FILE") && includeCurrentFolder)
                 {
                     string extention = "";
                     long bytes = 0;

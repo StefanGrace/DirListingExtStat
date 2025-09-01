@@ -45,6 +45,8 @@
     <Compile Include="DataFormatter.cs" />
     <Compile Include="DirListingReader.cs" />
     <Compile Include="ExtStatData.cs" />
+    <Compile Include="ExtType.cs" />
+    <Compile Include="ExtTypes.cs" />
     <Compile Include="FileType.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />

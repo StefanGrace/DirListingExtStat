@@ -8,16 +8,16 @@ namespace DirListingExtStat
 {
     class DataFormatter
     {
-        public static string[] MakeExtStatTable(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue)
+        public static string[] MakeExtStatTable(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false)
         {
-            ExtStatData extStatData = MakeExtStatData(extStats, numberFormat, totals, maxExtLength, maxItems);
+            ExtStatData extStatData = MakeExtStatData(extStats, numberFormat, totals, maxExtLength, maxItems, showTypes);
             return MakeTable(extStatData.Headings, extStatData.Data, extStatData.RightAlign, true, extStatData.Footer);
         }
 
-        public static ExtStatData MakeExtStatData(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue)
+        public static ExtStatData MakeExtStatData(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false)
         {
             // Set heading names
-            string[] headings = { "Ext", "Files", "% files", "Size (bytes)", "% bytes", "Bytes per file" };
+            string[] headings = { showTypes ? "Type" : "Ext", "Files", "% files", "Size (bytes)", "% bytes", "Bytes per file" };
             bool[] rightAlign = { false, true, true, true, true, true };
 
             // Calculate totals
@@ -86,13 +86,13 @@ namespace DirListingExtStat
             return new ExtStatData(headings, data, rightAlign);
         }
 
-        public static string[] MakeExtStatCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue)
+        public static string[] MakeExtStatCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
         {
-            string[,] extStatData = MakeExtStatDataCSV(extStats, totals, maxItems);
+            string[,] extStatData = MakeExtStatDataCSV(extStats, totals, maxItems, showTypes);
             return MakeCSV(extStatData);
         }
 
-        public static string[,] MakeExtStatDataCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue)
+        public static string[,] MakeExtStatDataCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
         {
             bool showTotals = totals && extStats.Count != 1;
             bool showOther = extStats.Count > maxItems;
@@ -114,7 +114,7 @@ namespace DirListingExtStat
             string[,] data = new string[totalRows, 6];
 
             // Set headings
-            data[0, 0] = "Ext";
+            data[0, 0] = showTypes ? "Type" : "Ext";
             data[0, 1] = "Files";
             data[0, 2] = "Portion of total files";
             data[0, 3] = "Size (bytes)";
