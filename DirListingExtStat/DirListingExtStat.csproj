@@ -44,6 +44,7 @@
   <ItemGroup>
     <Compile Include="DataFormatter.cs" />
     <Compile Include="DirListingReader.cs" />
+    <Compile Include="Enums.cs" />
     <Compile Include="ExtStatData.cs" />
     <Compile Include="ExtType.cs" />
     <Compile Include="ExtTypes.cs" />

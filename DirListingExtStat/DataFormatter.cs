@@ -8,17 +8,82 @@ namespace DirListingExtStat
 {
     class DataFormatter
     {
-        public static string[] MakeExtStatTable(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false)
+        private string numberFormat;
+        private DataSizeUnit sizeUnit;
+        private bool percentInCSV;
+        private ColumOrder columOrder;
+        private int showTopExts;
+        private List<FileType> topExts = new List<FileType>();
+        private bool showExtCountForTypes;
+
+        public string NumberFormat { get => numberFormat; set => numberFormat = value; }
+        internal DataSizeUnit SizeUnit { get => sizeUnit; set => sizeUnit = value; }
+        public bool PercentInCSV { get => percentInCSV; set => percentInCSV = value; }
+        internal ColumOrder ColumOrder { get => columOrder; set => columOrder = value; }
+        public int ShowTopExts { get => showTopExts; set => showTopExts = value; }
+        internal List<FileType> TopExts { get => topExts; set => topExts = value; }
+        public bool ShowExtsCountForTypes { get => showExtCountForTypes; set => showExtCountForTypes = value; }
+
+        public DataFormatter(string numberFormat, DataSizeUnit sizeUnit, bool percentInCSV, ColumOrder columOrder, int showTopExts, bool showExtsCountForTypes)
         {
-            ExtStatData extStatData = MakeExtStatData(extStats, numberFormat, totals, maxExtLength, maxItems, showTypes);
+            this.numberFormat = numberFormat;
+            this.sizeUnit = sizeUnit;
+            this.percentInCSV = percentInCSV;
+            this.columOrder = columOrder;
+            this.showTopExts = showTopExts;
+            this.showExtCountForTypes = showExtsCountForTypes;
+        }
+
+        public string[] MakeExtStatTable(List<FileType> extStats, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false)
+        {
+            ExtStatData extStatData = MakeExtStatData(extStats, totals, maxExtLength, maxItems, showTypes);
             return MakeTable(extStatData.Headings, extStatData.Data, extStatData.RightAlign, true, extStatData.Footer);
         }
 
-        public static ExtStatData MakeExtStatData(List<FileType> extStats, string numberFormat, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false)
+        public ExtStatData MakeExtStatData(List<FileType> extStats, bool totals, int maxExtLength, int maxItems = int.MaxValue, bool showTypes = false, bool csv = false)
         {
+            int showTopExts = showTypes ? this.showTopExts : 0;
+            bool showExtCountForTypes = this.showExtCountForTypes && showTypes;
+
+            string percentFormat = percentInCSV || !csv ? "P2" : "F4";
+
+            int bytesCol = columOrder == ColumOrder.SizeFirst ? 1 : 3;
+            int filesCol = columOrder == ColumOrder.FilesFirst ? 1 : 3;
+            int averageCol = 5;
+            int extCountCol = showTopExts + 1;
+
+            bytesCol += showTopExts + (showExtCountForTypes ? 1 : 0);
+            filesCol += showTopExts + (showExtCountForTypes ? 1 : 0);
+            averageCol += showTopExts + (showExtCountForTypes ? 1 : 0);
+
             // Set heading names
-            string[] headings = { showTypes ? "Type" : "Ext", "Files", "% files", "Size (bytes)", "% bytes", "Bytes per file" };
-            bool[] rightAlign = { false, true, true, true, true, true };
+            string[] headings = new string[6 + showTopExts + (showExtCountForTypes ? 1 : 0)];
+            bool[] rightAlign = new bool[6 + showTopExts + (showExtCountForTypes ? 1 : 0)];
+            headings[0] = showTypes ? "Type" : "Ext";
+            rightAlign[0] = false;
+            for (int i = 0; i < showTopExts; i++)
+            {
+                headings[i + 1] = Ordinal(i + 1);
+                rightAlign[i + 1] = false;
+            }
+            if (showExtCountForTypes)
+            {
+                headings[extCountCol] = "Exts";
+                rightAlign[extCountCol] = true;
+            }
+            headings[filesCol] = "Files";
+            rightAlign[filesCol] = true;
+            headings[filesCol + 1] = percentInCSV || !csv ? "% files" : "Portion of total files";
+            rightAlign[filesCol + 1] = true;
+            headings[bytesCol] = sizeUnit == DataSizeUnit.Bytes ? "Size (bytes)" : "Size";
+            rightAlign[bytesCol] = true;
+            headings[bytesCol + 1] = percentInCSV || !csv ? 
+                (sizeUnit == DataSizeUnit.Bytes ? "% bytes" : "% size") :
+                (sizeUnit == DataSizeUnit.Bytes ? "Portion of total bytes" : "Portion of total size");
+            rightAlign[bytesCol + 1] = true;
+            headings[averageCol] = sizeUnit == DataSizeUnit.Bytes ? "Bytes per file" : "Average";
+            rightAlign[averageCol] = true;
+
 
             // Calculate totals
             long totalFiles = 0;
@@ -38,17 +103,25 @@ namespace DirListingExtStat
             {
                 if (extStats[i].Extention.Length <= maxExtLength)
                 {
-                    data[i, 0] = extStats[i].Extention;
+                    data[i, 0] = extStats[i].Extention == "" && csv ? "<no ext>" : extStats[i].Extention;
                 }
                 else
                 {
                     data[i, 0] = extStats[i].Extention.Substring(0, maxExtLength - 2) + "..";
                 }
-                data[i, 1] = extStats[i].Files.ToString(numberFormat);
-                data[i, 2] = FormatPercent(extStats[i].Files, totalFiles);
-                data[i, 3] = extStats[i].Bytes.ToString(numberFormat);
-                data[i, 4] = FormatPercent(extStats[i].Bytes, totalBytes);
-                data[i, 5] = extStats[i].BytesPerFile.ToString(numberFormat);
+                for (int j = 0; j < showTopExts; j++)
+                {
+                    data[i, j + 1] = extStats[i].TopExts.Count > j ? extStats[i].TopExts[j].Extention : "";
+                }
+                if (showExtCountForTypes)
+                {
+                    data[i, extCountCol] = extStats[i].TopExts.Count.ToString(numberFormat);
+                }
+                data[i, filesCol] = extStats[i].Files.ToString(numberFormat);
+                data[i, filesCol + 1] = ((double)extStats[i].Files / totalFiles).ToString(percentFormat).Replace(" ", "");
+                data[i, bytesCol] = FormatDataSize(extStats[i].Bytes, numberFormat);
+                data[i, bytesCol + 1] = ((double)extStats[i].Bytes / totalBytes).ToString(percentFormat).Replace(" ", "");
+                data[i, averageCol] = FormatDataSize(extStats[i].BytesPerFile, numberFormat);
             }
 
             // Add "Other" row if there's other extensions that are not shown
@@ -62,11 +135,11 @@ namespace DirListingExtStat
                     otherBytes += extStats[i].Bytes;
                 }
                 data[data.GetLength(0) - 1, 0] = "Other";
-                data[data.GetLength(0) - 1, 1] = otherFiles.ToString(numberFormat);
-                data[data.GetLength(0) - 1, 2] = FormatPercent(otherFiles, totalFiles);
-                data[data.GetLength(0) - 1, 3] = otherBytes.ToString(numberFormat);
-                data[data.GetLength(0) - 1, 4] = FormatPercent(otherBytes, totalBytes);
-                data[data.GetLength(0) - 1, 5] = ((double)otherBytes / otherFiles).ToString(numberFormat);
+                data[data.GetLength(0) - 1, filesCol] = otherFiles.ToString(numberFormat);
+                data[data.GetLength(0) - 1, filesCol + 1] = ((double)otherFiles / totalFiles).ToString(percentFormat).Replace(" ", "");
+                data[data.GetLength(0) - 1, bytesCol] = FormatDataSize(otherBytes, numberFormat);
+                data[data.GetLength(0) - 1, bytesCol + 1] = ((double)otherBytes / totalBytes).ToString(percentFormat).Replace(" ", "");
+                data[data.GetLength(0) - 1, averageCol] = FormatDataSize(otherBytes / otherFiles, numberFormat);
             }
 
             // Add totals row
@@ -74,11 +147,26 @@ namespace DirListingExtStat
             {
                 string[] footer = new string[headings.Length];
                 footer[0] = "Total";
-                footer[1] = totalFiles.ToString(numberFormat);
-                footer[2] = "";
-                footer[3] = totalBytes.ToString(numberFormat);
-                footer[4] = "";
-                footer[5] = ((double)totalBytes / totalFiles).ToString(numberFormat);
+                for (int i = 0; i < showTopExts; i++)
+                {
+                    footer[i + 1] = topExts.Count > i ? topExts[i].Extention : "";
+                }
+                if (showExtCountForTypes)
+                {
+                    footer[extCountCol] = TopExts.Count.ToString(numberFormat);
+                }
+                footer[filesCol] = totalFiles.ToString(numberFormat);
+                footer[filesCol + 1] = "";
+                footer[bytesCol] = FormatDataSize(totalBytes, numberFormat);
+                footer[bytesCol + 1] = "";
+                try
+                {
+                    footer[averageCol] = FormatDataSize(totalBytes / totalFiles, numberFormat);
+                }
+                catch (DivideByZeroException)
+                {
+                    footer[averageCol] = "N/A";
+                }
                 return new ExtStatData(headings, data, rightAlign, footer);
             }
 
@@ -86,96 +174,44 @@ namespace DirListingExtStat
             return new ExtStatData(headings, data, rightAlign);
         }
 
-        public static string[] MakeExtStatCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
+        public string[] MakeExtStatCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
         {
             string[,] extStatData = MakeExtStatDataCSV(extStats, totals, maxItems, showTypes);
             return MakeCSV(extStatData);
         }
 
-        public static string[,] MakeExtStatDataCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
+        public string[,] MakeExtStatDataCSV(List<FileType> extStats, bool totals, int maxItems = int.MaxValue, bool showTypes = false)
         {
-            bool showTotals = totals && extStats.Count != 1;
-            bool showOther = extStats.Count > maxItems;
+            ExtStatData data = MakeExtStatData(extStats, totals, int.MaxValue, maxItems, showTypes, true);
 
-            // Calculate row count
-            int extraRows = 1;
-            if (showOther)
+            string[,] csvData = new string[data.TotalRows, data.Columns];
+
+            for (int i = 0; i < data.Columns; i++)
             {
-                extraRows++;
-            }
-            if (showTotals)
-            {
-                extraRows++;
-            }
-            int dataRows = Math.Min(extStats.Count, maxItems);
-            int totalRows = dataRows + extraRows;
-
-            // Initalize array
-            string[,] data = new string[totalRows, 6];
-
-            // Set headings
-            data[0, 0] = showTypes ? "Type" : "Ext";
-            data[0, 1] = "Files";
-            data[0, 2] = "Portion of total files";
-            data[0, 3] = "Size (bytes)";
-            data[0, 4] = "Portion of total bytes";
-            data[0, 5] = "Bytes per file";
-
-            // Calculate totals
-            long totalFiles = 0;
-            long totalBytes = 0;
-            for (int i = 0; i < extStats.Count; i++)
-            {
-                totalFiles += extStats[i].Files;
-                totalBytes += extStats[i].Bytes;
+                csvData[0, i] = data.Headings[i];
             }
 
-            // Format data
-            for (int i = 0; i < dataRows; i++)
+            for (int i = 0; i < data.DataRows; i++)
             {
-                data[i + 1, 0] = extStats[i].Extention;
-                data[i + 1, 1] = extStats[i].Files.ToString("0");
-                data[i + 1, 2] = ((double)extStats[i].Files / totalFiles).ToString("0.0000");
-                data[i + 1, 3] = extStats[i].Bytes.ToString("0");
-                data[i + 1, 4] = ((double)extStats[i].Bytes / totalBytes).ToString("0.0000");
-                data[i + 1, 5] = extStats[i].BytesPerFile.ToString("0");
-            }
-
-            // "Other" row
-            if (showOther)
-            {
-                int otherRow = showTotals ? totalRows - 2 : totalRows - 1;
-                long otherFiles = 0;
-                long otherBytes = 0;
-                for (int i = dataRows; i < extStats.Count; i++)
+                for (int j = 0; j < data.Columns; j++)
                 {
-                    otherFiles += extStats[i].Files;
-                    otherBytes += extStats[i].Bytes;
+                    csvData[i + 1, j] = data.Data[i, j];
                 }
-                data[otherRow, 0] = "Other";
-                data[otherRow, 1] = otherFiles.ToString("0");
-                data[otherRow, 2] = ((double)otherFiles / totalFiles).ToString("0.0000");
-                data[otherRow, 3] = otherBytes.ToString("0");
-                data[otherRow, 4] = ((double)otherBytes / totalBytes).ToString("0.0000");
-                data[otherRow, 5] = ((double)otherBytes / otherFiles).ToString("0");
             }
 
-            // Toals row
-            if (showTotals)
+            if (data.HasFooter)
             {
-                data[totalRows - 1, 0] = "Total";
-                data[totalRows - 1, 1] = totalFiles.ToString("0");
-                data[totalRows - 1, 2] = "";
-                data[totalRows - 1, 3] = totalBytes.ToString("0");
-                data[totalRows - 1, 4] = "";
-                data[totalRows - 1, 5] = ((double)totalBytes / totalFiles).ToString("0");
+                for (int i = 0; i < data.Columns; i++)
+                {
+                    csvData[data.TotalRows - 1, i] = data.Footer[i];
+                }
             }
 
-            
-            return data;
+            return csvData;
+
         }
 
-        private static string[] MakeTable(string[] headings, string[,] data, bool[] rightAlign, bool topBottomBorders, string[] footer = null)
+        private string[] MakeTable(string[] headings, string[,] data, bool[] rightAlign, bool topBottomBorders, string[] footer = null)
         {
             // Throw an exeption if the heading, data, and right align have different numbers of colums
             if ((headings.Length != data.GetLength(1)) || (headings.Length != rightAlign.Length) || (footer != null && headings.Length != footer.Length))
@@ -287,29 +323,105 @@ namespace DirListingExtStat
             return table.ToArray();
         }
 
-        private static string[] MakeCSV(string[,] data)
+        private string[] MakeCSV(string[,] data)
         {
             string[] csv = new string[data.GetLength(0)];
             for (int i = 0; i < data.GetLength(0); i++)
             {
-                string row = "";
+                StringBuilder row = new StringBuilder();
                 for (int j = 0; j < data.GetLength(1); j++)
                 {
-                    row += data[i, j] + (j < data.GetLength(1) - 1 ? "," : "");
+                    string cell = data[i, j];
+                    if (cell.Contains(','))
+                    {
+                        cell = "\"" + cell + "\"";
+                    }
+                    row.Append(cell + (j < data.GetLength(1) - 1 ? "," : ""));
                 }
-                csv[i] = row;
+                csv[i] = row.ToString();
             }
             return csv;
         }
 
-        private static string FormatPercent(long quantity, long outOf)
+        private string FormatDataSize(long bytes)
         {
-            return FormatPercent((double)quantity / outOf);
+            return FormatDataSize(bytes, numberFormat);
         }
 
-        private static string FormatPercent(double value)
+        private string FormatDataSize(long bytes, string numberFormat)
         {
-            return (value * 100).ToString("##0.00") + "%";
+            if (sizeUnit == DataSizeUnit.Bytes)
+            {
+                return bytes.ToString(numberFormat);
+            }
+
+            string[] prefixes = { "", "K", "M", "G", "T", "P", "E" };
+
+            int unitsPerMagnitude = sizeUnit == DataSizeUnit.Binary ? 1024 : 1000;
+
+            long magnitude = 1;
+            string unitPrefix = "";
+            foreach (string prefix in prefixes)
+            {
+                if (bytes < magnitude * unitsPerMagnitude)
+                {
+                    unitPrefix = prefix;
+                    break;
+                }
+                magnitude *= unitsPerMagnitude;
+            }
+
+            if (sizeUnit == DataSizeUnit.Decimal && unitPrefix == "K")
+            {
+                unitPrefix = unitPrefix.ToLower();
+            }
+
+            if (sizeUnit == DataSizeUnit.Binary && unitPrefix != "")
+            {
+                unitPrefix += "i";
+            }
+
+            string unit = unitPrefix + "B";
+
+            double value = (double)bytes / magnitude;
+
+            string valueFormat;
+            if (unitPrefix == "")
+            {
+                valueFormat = "0";
+            }
+            else
+            {
+                if (value < 10)
+                {
+                    valueFormat = "0.00";
+                }
+                else if (value < 100)
+                {
+                    valueFormat = "0.0";
+                }
+                else
+                {
+                    valueFormat = "0";
+                }
+            }
+
+            return value.ToString(valueFormat) + " " + unit;
+        }
+
+        private static string Ordinal(int number)
+        {
+            string ordinal = "th";
+            if (number - (number % 10) != 10)
+            {
+                switch (number % 10)
+                {
+                    case 1: ordinal = "st"; break;
+                    case 2: ordinal = "nd"; break;
+                    case 3: ordinal = "rd"; break;
+                }
+            }
+            return number + ordinal;
         }
     }
 }

@@ -9,14 +9,14 @@ namespace DirListingExtStat
 {
     class UserInterface
     {
+        private DataFormatter df = new DataFormatter("N0", DataSizeUnit.Bytes, true, ColumOrder.SizeFirst, 0, false);
         private string inputFilepath;
-        string[] dirListings = null;
+        private string[] dirListings = null;
         private int maxRows = 20;
         private bool caseSensitive = false;
         private bool dispLowercase = false;
         private bool showTotals = true;
         private int maxExtLength = 10;
-        private string numberFormat = "N0";
         private string sortBy = "bytes";
         private string find = "*";
         private int bytesInKB = 1000;
@@ -24,12 +24,23 @@ namespace DirListingExtStat
         private string path = "";
         private List<FileType> extStats = null;
         private List<FileType> sortedExtStats;
-        private ExtTypes types = new ExtTypes();
+        private ExtTypes types;
         private int typeFilter = 0;
-        
+        private string typeDefsDir = "DirListingExtStat_settings";
+        private bool digitGrouping = true;
+
 
         public UserInterface(string[] args)
         {
+            try
+            {
+                types = new ExtTypes(File.ReadAllLines(typeDefsDir + @"\TypeDefs.txt"));
+            }
+            catch
+            {
+                types = new ExtTypes();
+            }
+
             if (args.Length > 0)
             {
                 inputFilepath = args[0];
@@ -54,7 +65,7 @@ namespace DirListingExtStat
             {
                 Console.WriteLine();
                 Console.Write("Enter command: ");
-                string userInput = Console.ReadLine().ToLower();
+                string userInput = Console.ReadLine().ToLower().Trim();
 
                 switch (userInput)
                 {
@@ -211,6 +222,35 @@ namespace DirListingExtStat
                         showTypes = !showTypes;
                         break;
 
+                    case "top":
+                    case "w":
+                        while (true)
+                        {
+                            Console.Write("Enter number: ");
+                            string userInputTopExts = Console.ReadLine().Trim();
+                            if (userInputTopExts == "")
+                            {
+                                break;
+                            }
+                            if (int.TryParse(userInputTopExts, out int topExts) && topExts >= 0)
+                            {
+                                df.ShowTopExts = topExts;
+                                break;
+                            }
+                            Console.WriteLine("Invalid input");
+                            Console.WriteLine();
+                        }
+                        Console.WriteLine();
+                        break;
+
+                    case "count":
+                    case "j":
+                        df.ShowExtsCountForTypes = !df.ShowExtsCountForTypes;
+                        Console.WriteLine(df.ShowExtsCountForTypes ? 
+                            "Will now show extention count for each type" :
+                            "Will no longer show extention count for each type");
+                        break;
+
                     case "filter":
                     case "r":
                         showTypes = false;
@@ -290,6 +330,11 @@ namespace DirListingExtStat
                         Console.WriteLine();
                         break;
 
+                    case "edit":
+                    case "z":
+                        EditTypeDefs();
+                        break;
+
                     case "path":
                     case "p":
                         while (true)
@@ -343,6 +388,96 @@ namespace DirListingExtStat
                         }
                         Console.WriteLine();
                         ReadData();
+                        break;
+
+                    case "format":
+                    case "m":
+                        Console.WriteLine("Data size format options:");
+                        Console.WriteLine("1 - Bytes");
+                        Console.WriteLine("2 - Binary");
+                        Console.WriteLine("3 - Decimal");
+                        Console.WriteLine();
+
+                        bool validSizeFormatChoice = false;
+                        while (!validSizeFormatChoice)
+                        {
+                            Console.Write("Enter choice: ");
+                            string sizeFormatChoice = Console.ReadLine().Trim().TrimStart('0').ToLower();
+                            switch (sizeFormatChoice)
+                            {
+                                case "1":
+                                case "bytes":
+                                case "by":
+                                    df.SizeUnit = DataSizeUnit.Bytes;
+                                    validSizeFormatChoice = true;
+                                    break;
+
+                                case "2":
+                                case "binary":
+                                case "bin":
+                                    df.SizeUnit = DataSizeUnit.Binary;
+                                    validSizeFormatChoice = true;
+                                    break;
+
+                                case "3":
+                                case "decimal":
+                                case "dec":
+                                case "d":
+                                    df.SizeUnit = DataSizeUnit.Decimal;
+                                    validSizeFormatChoice = true;
+                                    break;
+
+                                case "":
+                                case "x":
+                                    validSizeFormatChoice = true;
+                                    break;
+
+                                default:
+                                    Console.WriteLine("Invalid choice.");
+                                    Console.WriteLine();
+                                    break;
+
+                            }
+                        }
+
+                        break;
+
+                    case "group":
+                    case "grouping":
+                    case "g":
+                        digitGrouping = !digitGrouping;
+
+                        df.NumberFormat = digitGrouping ? "N0" : "G0";
+                        break;
+
+                    case "col":
+                    case "column":
+                    case "k":
+                        if (df.ColumOrder == ColumOrder.FilesFirst)
+                        {
+                            df.ColumOrder = ColumOrder.SizeFirst;
+                            Console.WriteLine("The size coulmn will now be displayed before the size column.");
+                        }
+                        else
+                        {
+                            df.ColumOrder = ColumOrder.FilesFirst;
+                            Console.WriteLine("The files coulmn will now be displayed before the files column.");
+                        }
+                        Console.WriteLine();
+                        break;
+
+                    case "percent":
+                    case "%":
+                        df.PercentInCSV = !df.PercentInCSV;
+                        if (df.PercentInCSV)
+                        {
+                            Console.WriteLine("Percentages will now be outputted to CSV files.");
+                        }
+                        else
+                        {
+                            Console.WriteLine("Decimal portions will now be outputted to CSV files.");
+                        }
+                        Console.WriteLine();
                         break;
 
                     case "save":
@@ -446,7 +581,7 @@ namespace DirListingExtStat
             int maxExtLength = showTypes ? int.MaxValue : this.maxExtLength;
             int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
 
-            string[] table = DataFormatter.MakeExtStatTable(SortedAndFilteredExtStats, numberFormat, showTotals, maxExtLength, MaxRowsToShow, showTypes);
+            string[] table = df.MakeExtStatTable(SortedAndFilteredExtStats, showTotals, maxExtLength, MaxRowsToShow, showTypes);
 
             foreach (string row in table)
             {
@@ -454,7 +589,7 @@ namespace DirListingExtStat
             }
             if (!showTypes)
             {
-                Console.WriteLine("Unique file extensions: " + SortedAndFilteredExtStats.Count);
+                Console.WriteLine("Unique file extensions: " + SortedAndFilteredExtStats.Count.ToString(df.NumberFormat));
             }
         }
 
@@ -462,19 +597,35 @@ namespace DirListingExtStat
         {
             int maxExtLength = showTypes ? int.MaxValue : this.maxExtLength;
             int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
-            string[] table = DataFormatter.MakeExtStatTable(SortedAndFilteredExtStats, numberFormat, showTotals, maxExtLength, MaxRowsToShow, showTypes);
-            File.WriteAllLines("Table.txt", table);
-            if (!showTypes)
+            string[] table = df.MakeExtStatTable(SortedAndFilteredExtStats, showTotals, maxExtLength, MaxRowsToShow, showTypes);
+            try
             {
-                File.AppendAllLines("Table.txt", new string[] { "Unique file extensions: " + SortedAndFilteredExtStats.Count });
+                File.WriteAllLines("Table.txt", table);
+                if (!showTypes)
+                {
+                    File.AppendAllLines("Table.txt", new string[] { "Unique file extensions: " + SortedAndFilteredExtStats.Count });
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                Console.WriteLine();
             }
         }
 
         private void SaveCSV()
         {
             int MaxRowsToShow = showTypes ? int.MaxValue : this.MaxRowsToShow;
-            string[] csv = DataFormatter.MakeExtStatCSV(SortedAndFilteredExtStats, showTotals, maxRows, showTypes);
-            File.WriteAllLines("Data.csv", csv);
+            string[] csv = df.MakeExtStatCSV(SortedAndFilteredExtStats, showTotals, maxRows, showTypes);
+            try
+            {
+                File.WriteAllLines("Data.csv", csv);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(ex.Message);
+                Console.WriteLine();
+            }
         }
 
         private void PromptInputPath()
@@ -522,10 +673,17 @@ namespace DirListingExtStat
             Console.WriteLine("find (q) - find a particular file extension" + (find == "*" ? "" : " (" + find + ")"));
             Console.WriteLine("type (y) - display the file type rather than the extension" + GetSettingState(showTypes));
             Console.WriteLine("filter (r) - filter extentions by type" + FilterTypeName);
+            Console.WriteLine("top (w) - show top extentions for each type" + " (" + df.ShowTopExts + ")");
+            Console.WriteLine("count (j) - show extentions count for each type" + GetSettingState(df.ShowExtsCountForTypes));
             Console.WriteLine("definitions (n) - view type definitions");
+            Console.WriteLine("edit (z) - edit type definitions");
             Console.WriteLine("path (p) - only show stats about extensions in a particular subfolder");
             Console.WriteLine("input (i) - enter new path for input file");
             Console.WriteLine("unit (u) - toggle TXT input file size unit between decimal and binary" + GetUnitType());
+            Console.WriteLine("format (m) - change output date size format" + GetSizeFormat());
+            Console.WriteLine("group (g) - toggle digit grouping" + GetSettingState(digitGrouping));
+            Console.WriteLine("col (k) - toggle column order" + GetColmnOrder());
+            Console.WriteLine("percent (%) - toggle percentage formatting in CSV output" + GetSettingState(df.PercentInCSV));
             Console.WriteLine("save (s) - save table to TXT file");
             Console.WriteLine("csv (v) - save table to CSV file");
             Console.WriteLine("exit (x) - quit the program");
@@ -564,6 +722,39 @@ namespace DirListingExtStat
             }
         }
 
+        private string GetSizeFormat()
+        {
+            switch (df.SizeUnit)
+            {
+                case DataSizeUnit.Bytes:
+                    return " (bytes)";
+
+                case DataSizeUnit.Decimal:
+                    return " (decimal)";
+
+                case DataSizeUnit.Binary:
+                    return " (binary)";
+
+                default:
+                    throw new ArgumentOutOfRangeException();
+            }
+        }
+
+        private string GetColmnOrder()
+        {
+            switch (df.ColumOrder)
+            {
+                case ColumOrder.FilesFirst:
+                    return " (files then size)";
+
+                case ColumOrder.SizeFirst:
+                    return " (size then files)";
+
+                default:
+                    throw new ArgumentOutOfRangeException();
+            }
+        }
+
         private string FilterTypeName
         {
             get
@@ -584,6 +775,11 @@ namespace DirListingExtStat
         }
 
         private List<FileType> FilterExtentions()
+        {
+            return FilterExtentions(typeFilter);
+        }
+
+        private List<FileType> FilterExtentions(int typeFilter)
         {
             List<FileType> filteredExtStats = new List<FileType>();
 
@@ -650,16 +846,23 @@ namespace DirListingExtStat
                     extTypeStats.Add(new FileType("Other", 0, 0));
                     foreach (FileType ext in extStats)
                     {
+                        int typeIndex = 1;
                         foreach(FileType type in extTypeStats)
                         {
                             if (type.Extention == types.GetExtType(caseSensitive ? ext.Extention.ToUpper() : ext.Extention))
                             {
                                 type.Files += ext.Files;
                                 type.Bytes += ext.Bytes;
-                            }        
+                                if (df.ShowTopExts != 0 || df.ShowExtsCountForTypes)
+                                {
+                                    type.TopExts = FilterExtentions(typeIndex);
+                                }
+                            }
+                            typeIndex++;
                         }
                     }
-                    
+                    df.TopExts = FilterExtentions(0);
+
                     // Sort
                     switch (sortBy)
                     {
@@ -673,6 +876,10 @@ namespace DirListingExtStat
 
                         case "bytes per file":
                             extTypeStats = extTypeStats.OrderByDescending(type => type.BytesPerFile).ToList();
+                            break;
+
+                        default:
+                            extTypeStats = extTypeStats.OrderBy(type => type.Extention).ToList();
                             break;
                     }
 
@@ -711,6 +918,198 @@ namespace DirListingExtStat
         }
 
 
+        private void EditTypeDefs()
+        {
+            Console.WriteLine();
+            Console.WriteLine("1 - Add new type");
+            Console.WriteLine("2 - Edit existing type");
+            Console.WriteLine("3 - Rename existing type");
+            Console.WriteLine("4 - Delete existing type");
+            Console.WriteLine("5 - Save type definitons");
+            Console.WriteLine("0 - Cancel");
+
+            while (true)
+            {
+                Console.WriteLine();
+                Console.Write("Enter choice: ");
+                string userTypeEditChoice = Console.ReadLine();
+                switch (userTypeEditChoice.ToLower())
+                {
+                    case "1":
+                    case "add":
+                        while (true)
+                        {
+                            Console.Write("Enter type name to add: ");
+                            string newTypeName = Console.ReadLine();
+                            if (newTypeName == "")
+                            {
+                                break;
+                            }
+                            try
+                            {
+                                types.AddType(newTypeName);
+                                break;
+                            }
+                            catch (ArgumentException ex)
+                            {
+                                Console.WriteLine(ex.Message);
+                            }
+                        }
+                        EditTypeDefs();
+                        return;
+
+                    case "2":
+                    case "edit":
+                        for (int i = 0; i < types.Types.Count; i++)
+                        {
+                            Console.WriteLine((i + 1) + " - " + types.Types[i].Type);
+                        }
+                        while (true)
+                        {
+                            Console.WriteLine();
+                            Console.Write("Choose type to edit: ");
+                            string userEditChoice = Console.ReadLine();
+                            if (userEditChoice == "")
+                            {
+                                break;
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    int typeToEdit = int.Parse(userEditChoice);
+
+                                    if (typeToEdit < 1 || typeToEdit > types.Types.Count)
+                                    {
+                                        throw new ArgumentOutOfRangeException();
+                                    }
+                                    string typeName = types.Types[typeToEdit - 1].Type;
+                                    Console.Write("Enter existing extention to remove it, enter new extention to add it: ");
+                                    string enteredExt = Console.ReadLine().ToUpper();
+                                    if (types.DoesExtExist(typeName, enteredExt))
+                                    {
+                                        types.RemoveExt(typeName, enteredExt);
+                                    }
+                                    else
+                                    {
+                                        try
+                                        {
+                                            types.AddExt(typeName, enteredExt);
+                                        }
+                                        catch (ArgumentException ex)
+                                        {
+                                            Console.WriteLine(ex.Message);
+                                        }
+                                    }
+
+                                    break;
+                                }
+                                catch
+                                {
+                                    Console.WriteLine("Invalid choice.");
+                                }
+                            }
+                        }
+                        EditTypeDefs();
+                        return;
+
+                    case "3":
+                    case "rename":
+                        for (int i = 0; i < types.Types.Count; i++)
+                        {
+                            Console.WriteLine((i + 1) + " - " + types.Types[i].Type);
+                        }
+                        while (true)
+                        {
+                            Console.WriteLine();
+                            Console.Write("Choose type to rename: ");
+                            string userRenameChoice = Console.ReadLine();
+                            if (userRenameChoice == "")
+                            {
+                                break;
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    int typeToRename = int.Parse(userRenameChoice);
+
+                                    if (typeToRename < 1 || typeToRename > types.Types.Count)
+                                    {
+                                        throw new ArgumentOutOfRangeException();
+                                    }
+
+                                    Console.Write("Enter new name: ");
+                                    string newName = Console.ReadLine();
+
+                                    types.RenameType(types.Types[typeToRename - 1].Type, newName);
+                                }
+                                catch
+                                {
+                                    Console.WriteLine("Invalid choice.");
+                                }
+                            }
+                        }
+                        EditTypeDefs();
+                        return;
+
+                    case "4":
+                    case "delete":
+                        for (int i = 0; i < types.Types.Count; i++)
+                        {
+                            Console.WriteLine((i + 1) + " - " + types.Types[i].Type);
+                        }
+                        while (true)
+                        {
+                            Console.WriteLine();
+                            Console.Write("Choose type to delete: ");
+                            string userDeleteChoice = Console.ReadLine();
+                            if (userDeleteChoice == "")
+                            {
+                                break;
+                            }
+                            else
+                            {
+                                try
+                                {
+                                    int typeToDelete = int.Parse(userDeleteChoice);
+
+                                    if (typeToDelete < 1 || typeToDelete > types.Types.Count)
+                                    {
+                                        throw new ArgumentOutOfRangeException();
+                                    }
+
+                                    types.Types.RemoveAt(typeToDelete - 1);
+
+                                    break;
+                                }
+                                catch
+                                {
+                                    Console.WriteLine("Invalid choice.");
+                                }
+                            }
+                        }
+
+                        EditTypeDefs();
+                        return;
+
+                    case "5":
+                    case "save":
+                        Directory.CreateDirectory(typeDefsDir);
+                        File.WriteAllLines(typeDefsDir + @"\TypeDefs.txt", types.ToStringArray());
+                        return;
+
+                    case "0":
+                    case "":
+                        return;
+
+                    default:
+                        Console.Write("Invalid choice.");
+                        break;
+
+                }
+            }
+        }
 
         private int MaxRowsToShow
         {
